@@ -6,6 +6,7 @@ tokens.txt
 first_follow.txt
 parse_table.txt
 trace.txt
+symbols.txt
 
 # only needed while working on the project
 tests/

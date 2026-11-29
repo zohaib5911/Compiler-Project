@@ -13,7 +13,13 @@ void printGrammarInfo(ostream& out);
 void printFirstFollow(ostream& out);
 void printParseTable(ostream& out);
 
-// runs the table driven parser and writes the trace, returns true if accepted
-bool parseTokens(const vector<Token>& tokens, ostream& trace, string& error);
+struct Node {
+    string symbol;
+    int token;
+    vector<int> kids;
+};
+
+// runs the table driven parser, writes the trace and builds the parse tree (root is tree[0])
+bool parseTokens(const vector<Token>& tokens, ostream& trace, string& error, vector<Node>& tree);
 
 #endif

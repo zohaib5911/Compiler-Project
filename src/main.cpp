@@ -3,11 +3,12 @@
 #include <sstream>
 #include "lexer.h"
 #include "parser.h"
+#include "semantic.h"
 
 using namespace std;
 
 // usage: ./c2 program.c2
-// writes tokens.txt, first_follow.txt, parse_table.txt and trace.txt in the current folder
+// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt and symbols.txt in the current folder
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         cout << "Usage: " << argv[0] << " <file.c2>" << endl;
@@ -54,7 +55,8 @@ int main(int argc, char* argv[]) {
 
     ofstream traceFile("trace.txt");
     string error;
-    bool ok = parseTokens(tokens, traceFile, error);
+    vector<Node> tree;
+    bool ok = parseTokens(tokens, traceFile, error, tree);
     traceFile.close();
 
     if (!ok) {
@@ -63,5 +65,19 @@ int main(int argc, char* argv[]) {
         return 3;
     }
     cout << "Parser: input accepted, see trace.txt" << endl;
+
+    // semantic analyzer
+    vector<string> semErrors;
+    bool valid = runSemantic(tree, tokens, semErrors);
+    ofstream symbolFile("symbols.txt");
+    printSymbols(symbolFile);
+    symbolFile.close();
+
+    if (!valid) {
+        for (int i = 0; i < (int)semErrors.size(); i++) cout << semErrors[i] << endl;
+        cout << "Semantic analyzer: " << semErrors.size() << " error(s), see symbols.txt" << endl;
+        return 4;
+    }
+    cout << "Semantic analyzer: no errors, see symbols.txt" << endl;
     return 0;
 }

@@ -432,15 +432,28 @@ static string errorAt(const Token& t, const string& msg) {
     return "Syntax error at line " + to_string(t.line) + ", column " + to_string(t.col) + ": " + msg;
 }
 
-bool parseTokens(const vector<Token>& tokens, ostream& trace, string& error) {
+static int newNode(vector<Node>& tree, const string& symbol) {
+    Node n;
+    n.symbol = symbol;
+    n.token = -1;
+    tree.push_back(n);
+    return tree.size() - 1;
+}
+
+bool parseTokens(const vector<Token>& tokens, ostream& trace, string& error, vector<Node>& tree) {
     vector<string> st;
+    vector<int> ids;
+    tree.clear();
     st.push_back("$");
+    ids.push_back(-1);
     st.push_back("program");
+    ids.push_back(newNode(tree, "program"));
     int i = 0;
 
     trace << "Stack | Input | Action" << endl;
     while (true) {
         string top = st.back();
+        int id = ids.back();
         const Token& tok = tokens[i];
         string row = stackText(st) + " | " + inputText(tokens, i) + " | ";
 
@@ -451,7 +464,9 @@ bool parseTokens(const vector<Token>& tokens, ostream& trace, string& error) {
                 return false;
             }
             trace << row << "match " << top << endl;
+            tree[id].token = i;
             st.pop_back();
+            ids.pop_back();
             i++;
 
             // EOF is matched once, then only the bottom $ should be left
@@ -471,9 +486,17 @@ bool parseTokens(const vector<Token>& tokens, ostream& trace, string& error) {
         int num = table[top][tok.type];
         trace << row << numText(num) << endl;
         st.pop_back();
+        ids.pop_back();
+
+        vector<string>& rhs = prods[num - 1].rhs;
+        vector<int> kids;
+        for (int j = 0; j < (int)rhs.size(); j++) kids.push_back(newNode(tree, rhs[j]));
+        tree[id].kids = kids;
 
         // push the right side in reverse so the first symbol is on top
-        vector<string>& rhs = prods[num - 1].rhs;
-        for (int j = (int)rhs.size() - 1; j >= 0; j--) st.push_back(rhs[j]);
+        for (int j = (int)rhs.size() - 1; j >= 0; j--) {
+            st.push_back(rhs[j]);
+            ids.push_back(kids[j]);
+        }
     }
 }

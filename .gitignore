@@ -1,0 +1,17 @@
+# build output
+c2
+
+# files the program writes when it runs
+tokens.txt
+first_follow.txt
+parse_table.txt
+trace.txt
+
+# only needed while working on the project
+tests/
+run_tests.sh
+C2_grammer.txt
+
+# system and editor files
+.DS_Store
+~$*.docx

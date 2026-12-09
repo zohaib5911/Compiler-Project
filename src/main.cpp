@@ -4,11 +4,12 @@
 #include "lexer.h"
 #include "parser.h"
 #include "semantic.h"
+#include "codegen.h"
 
 using namespace std;
 
 // usage: ./c2 program.c2
-// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt and symbols.txt in the current folder
+// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt and tac.txt in the current folder
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         cout << "Usage: " << argv[0] << " <file.c2>" << endl;
@@ -79,5 +80,11 @@ int main(int argc, char* argv[]) {
         return 4;
     }
     cout << "Semantic analyzer: no errors, see symbols.txt" << endl;
+
+    // intermediate code
+    ofstream tacFile("tac.txt");
+    int count = runCodegen(tree, tokens, tacFile);
+    tacFile.close();
+    cout << "Code generator: " << count << " instructions written to tac.txt" << endl;
     return 0;
 }

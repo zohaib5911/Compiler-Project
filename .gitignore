@@ -8,6 +8,7 @@ parse_table.txt
 trace.txt
 symbols.txt
 tac.txt
+tac_opt.txt
 
 # only needed while working on the project
 tests/

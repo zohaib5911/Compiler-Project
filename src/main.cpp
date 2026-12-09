@@ -5,11 +5,23 @@
 #include "parser.h"
 #include "semantic.h"
 #include "codegen.h"
+#include "optimize.h"
 
 using namespace std;
 
+// writes the code lines to a file and returns how many are instructions
+static int writeCode(const string& name, const vector<string>& code) {
+    ofstream out(name);
+    int count = 0;
+    for (int i = 0; i < (int)code.size(); i++) {
+        out << code[i] << endl;
+        if (code[i].compare(0, 4, "    ") == 0) count++;
+    }
+    return count;
+}
+
 // usage: ./c2 program.c2
-// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt and tac.txt in the current folder
+// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt, tac.txt and tac_opt.txt in the current folder
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         cout << "Usage: " << argv[0] << " <file.c2>" << endl;
@@ -82,9 +94,8 @@ int main(int argc, char* argv[]) {
     cout << "Semantic analyzer: no errors, see symbols.txt" << endl;
 
     // intermediate code
-    ofstream tacFile("tac.txt");
-    int count = runCodegen(tree, tokens, tacFile);
-    tacFile.close();
-    cout << "Code generator: " << count << " instructions written to tac.txt" << endl;
+    vector<string> tac = runCodegen(tree, tokens);
+    cout << "Code generator: " << writeCode("tac.txt", tac) << " instructions written to tac.txt" << endl;
+    cout << "Optimizer: " << writeCode("tac_opt.txt", optimize(tac)) << " instructions written to tac_opt.txt" << endl;
     return 0;
 }

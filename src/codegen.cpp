@@ -618,7 +618,7 @@ static void genFunction(const string& type, int idNode, int tail) {
 }
 
 // global variables are set up first, before any function runs
-int runCodegen(const vector<Node>& parseTree, const vector<Token>& tokens, ostream& out) {
+vector<string> runCodegen(const vector<Node>& parseTree, const vector<Token>& tokens) {
     tree = parseTree;
     toks = tokens;
     code.clear();
@@ -653,11 +653,5 @@ int runCodegen(const vector<Node>& parseTree, const vector<Token>& tokens, ostre
     } else if (!code.empty()) {
         code.erase(code.begin());
     }
-
-    int count = 0;
-    for (int i = 0; i < (int)code.size(); i++) {
-        out << code[i] << endl;
-        if (code[i].compare(0, 4, "    ") == 0) count++;
-    }
-    return count;
+    return code;
 }

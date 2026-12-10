@@ -85,8 +85,8 @@ static vector<string> split(const string& text) {
     return parts;
 }
 
-// position of temp t inside a word like t5, -t5, a[t5] or &a[t5]
-static size_t findTemp(const string& word, const string& t) {
+// position of a name inside a word like x, -x, a[x] or &a[x]
+static size_t findName(const string& word, const string& t) {
     if (word.empty() || word[0] == '\'' || word[0] == '"') return string::npos;
     for (size_t k = word.find(t); k != string::npos; k = word.find(t, k + 1)) {
         bool before = k > 0 && isWordChar(word[k - 1]);
@@ -124,9 +124,9 @@ static void countTemps() {
     }
 }
 
-static void replaceTemp(Line& l, const string& t, const string& value) {
+static void replaceName(Line& l, const string& t, const string& value) {
     for (int k = 0; k < (int)l.p.size(); k++) {
-        size_t at = findTemp(l.p[k], t);
+        size_t at = findName(l.p[k], t);
         if (at != string::npos) l.p[k] = l.p[k].substr(0, at) + value + l.p[k].substr(at + t.size());
     }
 }
@@ -195,7 +195,7 @@ static bool propagateConstants() {
         string t = l.p[0], value = l.p[2];
         lines.erase(lines.begin() + i);
         for (int j = 0; j < (int)lines.size(); j++) {
-            if (lines[j].isCode) replaceTemp(lines[j], t, value);
+            if (lines[j].isCode) replaceName(lines[j], t, value);
         }
         return true;
     }
@@ -218,7 +218,7 @@ static bool mergeTemps() {
             b.p = a.p;
             b.p[0] = target;
         } else if (simple) {
-            replaceTemp(b, t, a.p[2]);
+            replaceName(b, t, a.p[2]);
         } else {
             continue;
         }
@@ -296,7 +296,7 @@ static bool cleanJumps() {
     return changed;
 }
 
-vector<string> optimize(const vector<string>& code) {
+static void loadLines(const vector<string>& code) {
     lines.clear();
     for (int i = 0; i < (int)code.size(); i++) {
         Line l;
@@ -305,16 +305,9 @@ vector<string> optimize(const vector<string>& code) {
         if (l.isCode) l.p = split(code[i]);
         lines.push_back(l);
     }
+}
 
-    bool changed = true;
-    while (changed) {
-        changed = foldConstants();
-        while (propagateConstants()) changed = true;
-        while (mergeTemps()) changed = true;
-        if (removeDeadTemps()) changed = true;
-        if (cleanJumps()) changed = true;
-    }
-
+static vector<string> saveLines() {
     vector<string> out;
     for (int i = 0; i < (int)lines.size(); i++) {
         if (!lines[i].isCode) {
@@ -326,4 +319,263 @@ vector<string> optimize(const vector<string>& code) {
         out.push_back(text);
     }
     return out;
+}
+
+static void cleanup() {
+    bool changed = true;
+    while (changed) {
+        changed = foldConstants();
+        while (propagateConstants()) changed = true;
+        while (mergeTemps()) changed = true;
+        if (removeDeadTemps()) changed = true;
+        if (cleanJumps()) changed = true;
+    }
+}
+
+vector<string> optimize(const vector<string>& code) {
+    loadLines(code);
+    cleanup();
+    return saveLines();
+}
+
+// ---------- optimizer 1: inside basic blocks ----------
+
+// words of a line that are read, a[i] on the left of = reads i
+static vector<int> useWords(const Line& l) {
+    vector<int> w;
+    string op = l.p[0];
+    if (isAssign(l)) {
+        if (op.find('[') != string::npos) w.push_back(0);
+        if (!hasCall(l)) {
+            for (int k = 2; k < (int)l.p.size(); k++) w.push_back(k);
+        }
+    } else if (l.p.size() > 1 && (op == "if" || op == "ifFalse" || op == "param" || op == "return" || op == "print")) {
+        w.push_back(1);
+    }
+    return w;
+}
+
+// the name a line changes, for a[i] = x it is the array a
+static string defOf(const Line& l) {
+    if (isAssign(l)) return l.p[0].substr(0, l.p[0].find('['));
+    if (l.p[0] == "read") return l.p[1];
+    return "";
+}
+
+static bool endsBlock(const Line& l) {
+    string op = l.p[0];
+    return op == "goto" || op == "if" || op == "ifFalse" || op == "return" || op == "end_func";
+}
+
+static string rightSide(const Line& l) {
+    string s = l.p[2];
+    for (int k = 3; k < (int)l.p.size(); k++) s += " " + l.p[k];
+    return s;
+}
+
+static bool mentions(const string& text, const string& name) {
+    vector<string> words = split(text);
+    for (int i = 0; i < (int)words.size(); i++) {
+        if (findName(words[i], name) != string::npos) return true;
+    }
+    return false;
+}
+
+// copy propagation and common subexpressions, everything is forgotten at labels, jumps and calls
+static void localPass() {
+    map<string, string> copies;
+    map<string, string> exprs;
+
+    for (int i = 0; i < (int)lines.size(); i++) {
+        if (!lines[i].isCode) {
+            copies.clear();
+            exprs.clear();
+            continue;
+        }
+        Line& l = lines[i];
+
+        vector<int> w = useWords(l);
+        for (int k = 0; k < (int)w.size(); k++) {
+            for (map<string, string>::iterator c = copies.begin(); c != copies.end(); ++c) {
+                size_t at = findName(l.p[w[k]], c->first);
+                if (at != string::npos) l.p[w[k]] = l.p[w[k]].substr(0, at) + c->second + l.p[w[k]].substr(at + c->first.size());
+            }
+        }
+
+        bool scalar = isAssign(l) && !hasCall(l) && l.p[0].find('[') == string::npos;
+        string target = scalar ? l.p[0] : "";
+        string rhs = isAssign(l) ? rightSide(l) : "";
+        bool simple = isAssign(l) && l.p.size() == 3 && isSimple(l.p[2]);
+
+        if (scalar && simple && l.p[2] == target) {
+            lines.erase(lines.begin() + i);
+            i--;
+            continue;
+        }
+        if (scalar && !simple && exprs.count(rhs)) {
+            l.p.resize(3);
+            l.p[2] = exprs[rhs];
+            simple = true;
+        }
+
+        string def = defOf(l);
+        if (!def.empty()) {
+            for (map<string, string>::iterator c = copies.begin(); c != copies.end();) {
+                if (c->first == def || c->second == def) copies.erase(c++);
+                else ++c;
+            }
+            for (map<string, string>::iterator e = exprs.begin(); e != exprs.end();) {
+                if (e->second == def || mentions(e->first, def)) exprs.erase(e++);
+                else ++e;
+            }
+        }
+        if (hasCall(l) || l.p[0] == "call") {
+            copies.clear();
+            exprs.clear();
+        }
+
+        if (scalar && simple) copies[target] = l.p[2];
+        else if (scalar && !mentions(rhs, target)) exprs[rhs] = target;
+
+        if (endsBlock(l)) {
+            copies.clear();
+            exprs.clear();
+        }
+    }
+}
+
+vector<string> optimizer1(const vector<string>& code) {
+    loadLines(code);
+    localPass();
+    cleanup();
+    return saveLines();
+}
+
+// ---------- optimizer 2: across the function ----------
+
+static int findLabel(const string& name) {
+    for (int i = 0; i < (int)lines.size(); i++) {
+        if (lines[i].text == name + ":") return i;
+    }
+    return -1;
+}
+
+static bool isJump(const Line& l) {
+    return l.isCode && l.p.size() >= 2 && l.p[l.p.size() - 2] == "goto";
+}
+
+// a jump to a goto goes straight to the final label
+static bool chainJumps() {
+    bool changed = false;
+    for (int i = 0; i < (int)lines.size(); i++) {
+        if (!isJump(lines[i])) continue;
+        for (int hops = 0; hops < (int)lines.size(); hops++) {
+            int j = findLabel(lines[i].p.back());
+            while (j >= 0 && j < (int)lines.size() && !lines[j].isCode) j++;
+            if (j < 0 || j >= (int)lines.size() || lines[j].p[0] != "goto" || lines[j].p[1] == lines[i].p.back()) break;
+            lines[i].p.back() = lines[j].p[1];
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+// ifFalse x goto A, goto B, A: becomes if x goto B
+static bool flipBranches() {
+    bool changed = false;
+    for (int i = 0; i + 2 < (int)lines.size(); i++) {
+        Line& a = lines[i];
+        Line& b = lines[i + 1];
+        if (!a.isCode || !b.isCode || (a.p[0] != "if" && a.p[0] != "ifFalse") || b.p[0] != "goto") continue;
+        if (lines[i + 2].text != a.p[3] + ":") continue;
+        a.p[0] = a.p[0] == "if" ? "ifFalse" : "if";
+        a.p[3] = b.p[1];
+        lines.erase(lines.begin() + i + 1);
+        changed = true;
+    }
+    return changed;
+}
+
+// walks the jumps from the start of every function and removes code it never reaches
+static bool removeUnreachable() {
+    vector<bool> reached(lines.size(), false);
+    vector<int> todo;
+    for (int i = 0; i < (int)lines.size(); i++) {
+        if (lines[i].text.compare(0, 5, "func ") == 0) todo.push_back(i + 1);
+    }
+    while (!todo.empty()) {
+        int i = todo.back();
+        todo.pop_back();
+        for (; i >= 0 && i < (int)lines.size() && !reached[i]; i++) {
+            reached[i] = true;
+            const Line& l = lines[i];
+            if (!l.isCode) {
+                if (l.text.empty() || l.text.compare(0, 5, "func ") == 0) break;
+                continue;
+            }
+            if (isJump(l)) todo.push_back(findLabel(l.p.back()));
+            if (l.p[0] == "goto" || l.p[0] == "return" || l.p[0] == "end_func") break;
+        }
+    }
+
+    bool changed = false;
+    bool inFunc = false;
+    for (int i = 0; i < (int)lines.size(); i++) {
+        if (lines[i].text.compare(0, 5, "func ") == 0) inFunc = true;
+        if (!inFunc || !lines[i].isCode || reached[i] || lines[i].p[0] == "end_func") continue;
+        lines.erase(lines.begin() + i);
+        reached.erase(reached.begin() + i);
+        i--;
+        changed = true;
+    }
+    return changed;
+}
+
+// a variable that is never read anywhere does not need its stores, calls are kept for their effects
+static bool removeDeadStores() {
+    set<string> read;
+    for (int i = 0; i < (int)lines.size(); i++) {
+        if (!lines[i].isCode) continue;
+        vector<int> w = useWords(lines[i]);
+        for (int k = 0; k < (int)w.size(); k++) {
+            const string& word = lines[i].p[w[k]];
+            if (word[0] == '\'' || word[0] == '"') continue;
+            string name;
+            for (int c = 0; c <= (int)word.size(); c++) {
+                if (c < (int)word.size() && isWordChar(word[c])) {
+                    name += word[c];
+                } else {
+                    if (!name.empty() && !isDigit(name[0])) read.insert(name);
+                    name = "";
+                }
+            }
+        }
+    }
+
+    bool changed = false;
+    for (int i = 0; i < (int)lines.size(); i++) {
+        Line& l = lines[i];
+        if (!isAssign(l) || l.p[0].find('[') != string::npos || read.count(l.p[0])) continue;
+        if (hasCall(l)) {
+            l.p.erase(l.p.begin(), l.p.begin() + 2);
+        } else {
+            lines.erase(lines.begin() + i);
+            i--;
+        }
+        changed = true;
+    }
+    return changed;
+}
+
+vector<string> optimizer2(const vector<string>& code) {
+    loadLines(code);
+    bool changed = true;
+    while (changed) {
+        changed = chainJumps();
+        if (flipBranches()) changed = true;
+        if (removeUnreachable()) changed = true;
+        if (removeDeadStores()) changed = true;
+        cleanup();
+    }
+    return saveLines();
 }

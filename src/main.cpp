@@ -21,7 +21,7 @@ static int writeCode(const string& name, const vector<string>& code) {
 }
 
 // usage: ./c2 program.c2
-// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt, tac.txt and tac_opt.txt in the current folder
+// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt, tac.txt, tac_opt.txt, opt1.txt and opt2.txt in the current folder
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         cout << "Usage: " << argv[0] << " <file.c2>" << endl;
@@ -96,6 +96,10 @@ int main(int argc, char* argv[]) {
     // intermediate code
     vector<string> tac = runCodegen(tree, tokens);
     cout << "Code generator: " << writeCode("tac.txt", tac) << " instructions written to tac.txt" << endl;
-    cout << "Optimizer: " << writeCode("tac_opt.txt", optimize(tac)) << " instructions written to tac_opt.txt" << endl;
+    vector<string> opt = optimize(tac);
+    cout << "Optimizer: " << writeCode("tac_opt.txt", opt) << " instructions written to tac_opt.txt" << endl;
+    vector<string> opt1 = optimizer1(opt);
+    cout << "Optimizer 1: " << writeCode("opt1.txt", opt1) << " instructions written to opt1.txt" << endl;
+    cout << "Optimizer 2: " << writeCode("opt2.txt", optimizer2(opt1)) << " instructions written to opt2.txt" << endl;
     return 0;
 }

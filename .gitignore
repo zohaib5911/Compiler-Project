@@ -9,6 +9,8 @@ trace.txt
 symbols.txt
 tac.txt
 tac_opt.txt
+opt1.txt
+opt2.txt
 
 # only needed while working on the project
 tests/

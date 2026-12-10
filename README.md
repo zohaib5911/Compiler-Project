@@ -1,6 +1,6 @@
 # Compiler-Project
 
-Lexer, table driven LL(1) parser, semantic analyzer, three address code generator and a basic optimizer for the C2 language.
+Lexer, table driven LL(1) parser, semantic analyzer, three address code generator and optimizers for the C2 language.
 
 ## Build and run
 
@@ -18,6 +18,8 @@ The program writes these files in the current folder:
 - `symbols.txt` symbol table with name, kind, type, scope, level and line
 - `tac.txt` three address code, written only when the program has no errors
 - `tac_opt.txt` the same code after the basic optimizations
+- `opt1.txt` after optimizer 1 (inside basic blocks)
+- `opt2.txt` after optimizer 2 (across the function)
 
 Exit code is 0 when the input is accepted, 2 for a lexical error, 3 for a syntax error and 4 for a semantic error.
 
@@ -27,7 +29,7 @@ Exit code is 0 when the input is accepted, 2 for a lexical error, 3 for a syntax
 - `src/parser.cpp` the 154 numbered productions, FIRST/FOLLOW, table building and the parser loop
 - `src/semantic.cpp` walks the parse tree, builds the symbol table and checks the semantic rules
 - `src/codegen.cpp` walks the checked parse tree and emits three address code
-- `src/optimize.cpp` basic optimizations on the three address code
+- `src/optimize.cpp` the basic clean up, optimizer 1 and optimizer 2
 - `src/main.cpp` reads the input file and writes the output files
 
 
@@ -56,3 +58,22 @@ Global variables are set up under `globals:` and every function starts with `fun
 - copy removal: a temporary used only by the next line is merged into it, so `t2 = x + 1` and `x = t2` become `x = x + 1`
 - dead temporaries: a temporary that is never used is removed, unless it holds a call
 - jumps: `if` on a constant becomes `goto` or is removed, a `goto` to the next line is removed, code after `goto` or `return` that no label reaches is removed, and unused labels are removed
+
+## Optimizer 1
+
+Works inside one basic block. A block ends at a label, a jump, a `return` or a call, and everything known is forgotten there.
+
+- copy propagation: after `e = a`, a later `e + c` becomes `a + c`
+- common subexpressions: a second `a * b` reuses the temporary that already holds it
+- `x = x` is removed
+
+## Optimizer 2
+
+Works on the whole function.
+
+- jump chaining: a jump to a `goto L` jumps straight to `L`
+- branch flipping: `ifFalse x goto A`, `goto B`, `A:` becomes `if x goto B`
+- unreachable code: code that no path from the start of the function reaches is removed
+- dead stores: a variable that is never read anywhere loses its assignments, a call is kept for its effects
+
+Both optimizers run the basic clean up again afterwards.

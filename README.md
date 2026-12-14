@@ -1,6 +1,6 @@
 # Compiler-Project
 
-Lexer, table driven LL(1) parser, semantic analyzer, three address code generator and optimizers for the C2 language.
+Lexer, table driven LL(1) parser, semantic analyzer, three address code generator, optimizers, executable generator and linker for the C2 language.
 
 ## Build and run
 
@@ -20,8 +20,11 @@ The program writes these files in the current folder:
 - `tac_opt.txt` the same code after the basic optimizations
 - `opt1.txt` after optimizer 1 (inside basic blocks)
 - `opt2.txt` after optimizer 2 (across the function)
+- `program.c` the optimized code written as C, one line for each instruction
+- `program.o` the object file of `program.c`
+- `program` the executable, run it with `./program`
 
-Exit code is 0 when the input is accepted, 2 for a lexical error, 3 for a syntax error and 4 for a semantic error.
+Exit code is 0 when the input is accepted, 2 for a lexical error, 3 for a syntax error, 4 for a semantic error and 5 when the executable cannot be built.
 
 ## Files
 
@@ -30,6 +33,9 @@ Exit code is 0 when the input is accepted, 2 for a lexical error, 3 for a syntax
 - `src/semantic.cpp` walks the parse tree, builds the symbol table and checks the semantic rules
 - `src/codegen.cpp` walks the checked parse tree and emits three address code
 - `src/optimize.cpp` the basic clean up, optimizer 1 and optimizer 2
+- `src/exegen.cpp` turns `opt2.txt` into `program.c` and compiles it to `program.o`
+- `src/linker.cpp` links `program.o` with `runtime.o` into `program`
+- `src/runtime.c` the print and read functions every program uses
 - `src/main.cpp` reads the input file and writes the output files
 
 
@@ -77,3 +83,26 @@ Works on the whole function.
 - dead stores: a variable that is never read anywhere loses its assignments, a call is kept for its effects
 
 Both optimizers run the basic clean up again afterwards.
+
+## Executable generator
+
+Every instruction of `opt2.txt` becomes one line of C in `program.c`, then `cc -c` turns it into `program.o`.
+
+```
+x = y op z        ->  v_x = v_y op v_z;
+if x goto L       ->  if (v_x) goto L;
+ifFalse x goto L  ->  if (!v_x) goto L;
+param a, param b, x = call f, 2  ->  v_x = v_f(v_a, v_b);
+print x           ->  c2_print_int(v_x);
+read x            ->  v_x = c2_read_int();
+L1:               ->  L1:;
+```
+
+- every name gets a `v_` prefix so it never clashes with C, like a variable named `main` or `printf`
+- the code generator remembers the type of every variable and temporary, so each one is declared with its type
+- `globals:` becomes the function `c2_globals`, and `main` calls it before `asal`
+- the exit code of the program is the value `asal` returns
+
+## Linker
+
+`make` also builds `runtime.o` from `src/runtime.c`, which holds the print and read functions. The linker joins `program.o` with that `runtime.o` into the executable `program`. `program.o` only names functions like `c2_print_int`, and the linker connects each name to its code in `runtime.o`.

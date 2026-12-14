@@ -29,6 +29,8 @@ static vector<string> breakLabels;
 static vector<string> continueLabels;
 static int temps;
 static int labels;
+static map<string, map<string, string> > types;
+static string funcName;
 
 static Operand gen(int n);
 static void genStmt(int n);
@@ -54,8 +56,10 @@ static string typeOf(int typeSpec) {
     return tok(kid(typeSpec, 0)).lexeme;
 }
 
-static string newTemp() {
-    return "t" + to_string(++temps);
+static string newTemp(const string& type) {
+    string t = "t" + to_string(++temps);
+    types[funcName][t] = type;
+    return t;
 }
 
 static string newLabel() {
@@ -80,7 +84,7 @@ static bool looksGenerated(const string& s) {
     return true;
 }
 
-// shadowed names get a number so every variable of a function has its own name
+// shadowed names get a number so every variable of a funcName has its own name
 static string uniqueName(const string& name) {
     string s = name;
     for (int k = 2; used.count(s) || looksGenerated(s); k++) s = name + "_" + to_string(k);
@@ -98,6 +102,13 @@ static int declare(const string& name, const string& type, const vector<int>& di
     if (isFunc) {
         used.insert(name);
         globalNames.insert(name);
+        types[""][name] = type + "()";
+    } else if (dims.empty()) {
+        types[funcName][v.name] = type;
+    } else {
+        int size = 1;
+        for (int i = 0; i < (int)dims.size(); i++) size *= dims[i];
+        types[funcName][v.name] = type + (size < 0 ? "[]" : "[" + to_string(size) + "]");
     }
     vars.push_back(v);
     scopes.back()[name] = vars.size() - 1;
@@ -123,7 +134,7 @@ static Operand rvalue(const string& addr, const string& type) {
 
 static string load(const Operand& v) {
     if (v.index.empty()) return v.addr;
-    string t = newTemp();
+    string t = newTemp(v.type);
     emit(t + " = " + v.addr + "[" + v.index + "]");
     return t;
 }
@@ -135,7 +146,7 @@ static void store(const Operand& v, const string& x) {
 
 static string arrayAddress(const Operand& v) {
     if (v.index.empty()) return v.addr;
-    string t = newTemp();
+    string t = newTemp(v.type + "[]");
     emit(t + " = &" + v.addr + "[" + v.index + "]");
     return t;
 }
@@ -179,11 +190,11 @@ static Operand applyIndex(Operand v, int expr) {
     for (int k = 1; k < (int)v.dims.size(); k++) stride *= v.dims[k];
     string offset = i;
     if (stride != 1) {
-        offset = newTemp();
+        offset = newTemp("int");
         emit(offset + " = " + i + " * " + to_string(stride));
     }
     if (!v.index.empty()) {
-        string t = newTemp();
+        string t = newTemp("int");
         emit(t + " = " + v.index + " + " + offset);
         offset = t;
     }
@@ -195,11 +206,11 @@ static Operand applyIndex(Operand v, int expr) {
 static Operand step(const Operand& v, const string& op, bool postfix) {
     string old = load(v);
     if (postfix && v.index.empty()) {
-        string copy = newTemp();
+        string copy = newTemp(v.type);
         emit(copy + " = " + old);
         old = copy;
     }
-    string t = newTemp();
+    string t = newTemp(v.type);
     emit(t + " = " + old + " " + op + " 1");
     store(v, t);
     return rvalue(postfix ? old : t, v.type);
@@ -224,7 +235,7 @@ static Operand call(const Operand& f, int argOpt) {
         emit(callText);
         return rvalue("", "void");
     }
-    string t = newTemp();
+    string t = newTemp(fn.type);
     emit(t + " = " + callText);
     return rvalue(t, fn.type);
 }
@@ -288,7 +299,7 @@ static Operand genUnary(int n) {
         if (sym(kid(paren, 0)) != "type_spec") return applyPostfix(gen(kid(paren, 0)), kid(paren, 2));
         string type = typeOf(kid(paren, 0));
         string a = load(gen(kid(paren, 2)));
-        string t = newTemp();
+        string t = newTemp(type);
         emit(t + " = (" + type + ") " + a);
         return rvalue(t, type);
     }
@@ -296,11 +307,12 @@ static Operand genUnary(int n) {
     Operand v = gen(kid(n, 1));
     string a = load(v);
     if (s == "PLUS") return rvalue(a, wider(v.type, "int"));
-    string t = newTemp();
     if (s == "MINUS") {
+        string t = newTemp(wider(v.type, "int"));
         emit(t + " = -" + a);
         return rvalue(t, wider(v.type, "int"));
     }
+    string t = newTemp("int");
     emit(t + " = !" + a);
     return rvalue(t, "int");
 }
@@ -312,7 +324,7 @@ static Operand genLogic(int n, bool isOr) {
     if (isEmpty(tail)) return left;
 
     string a = load(left);
-    string t = newTemp();
+    string t = newTemp("int");
     string end = newLabel();
     string jump = isOr ? "if " : "ifFalse ";
     emit(t + " = " + (isOr ? "1" : "0"));
@@ -337,10 +349,11 @@ static Operand genChain(int n) {
         string a = load(left);
         Operand right = gen(kid(tail, 1));
         string b = load(right);
-        string t = newTemp();
-        emit(t + " = " + a + " " + opText(sym(op)) + " " + b);
         bool math = s == "add_expr" || s == "mul_expr";
-        left = rvalue(t, math ? wider(left.type, right.type) : "int");
+        string type = math ? wider(left.type, right.type) : "int";
+        string t = newTemp(type);
+        emit(t + " = " + a + " " + opText(sym(op)) + " " + b);
+        left = rvalue(t, type);
     }
     return left;
 }
@@ -356,7 +369,7 @@ static Operand genAssign(int n) {
         store(left, r);
     } else {
         string old = load(left);
-        string t = newTemp();
+        string t = newTemp(left.type);
         emit(t + " = " + old + " " + opText(op) + " " + r);
         store(left, t);
     }
@@ -465,7 +478,7 @@ static void genSwitch(int s) {
         int c = kid(list, 0);
         string label = newLabel();
         if (sym(kid(c, 0)) == "SURAT") {
-            string t = newTemp();
+            string t = newTemp("int");
             emit(t + " = " + value + " == " + caseText(kid(c, 1)));
             emit("if " + t + " goto " + label);
             bodies.push_back(kid(c, 3));
@@ -561,7 +574,7 @@ static void genStmt(int n) {
             if (v.index.empty()) {
                 emit("read " + v.addr);
             } else {
-                string t = newTemp();
+                string t = newTemp(v.type);
                 emit("read " + t);
                 store(v, t);
             }
@@ -592,6 +605,7 @@ static void genFunction(const string& type, int idNode, int tail) {
     if (sym(body) != "block") return;
 
     used = globalNames;
+    funcName = name;
     scopes.push_back(map<string, int>());
     string params;
     int list = kid(tail, 1);
@@ -615,9 +629,10 @@ static void genFunction(const string& type, int idNode, int tail) {
     emit("end_func");
     scopes.pop_back();
     used = globalNames;
+    funcName = "";
 }
 
-// global variables are set up first, before any function runs
+// global variables are set up first, before any funcName runs
 vector<string> runCodegen(const vector<Node>& parseTree, const vector<Token>& tokens) {
     tree = parseTree;
     toks = tokens;
@@ -627,6 +642,8 @@ vector<string> runCodegen(const vector<Node>& parseTree, const vector<Token>& to
     used.clear();
     globalNames.clear();
     temps = 0;
+    types.clear();
+    funcName = "";
     labels = 0;
 
     vector<string> globals;
@@ -654,4 +671,8 @@ vector<string> runCodegen(const vector<Node>& parseTree, const vector<Token>& to
         code.erase(code.begin());
     }
     return code;
+}
+
+map<string, map<string, string> > codeTypes() {
+    return types;
 }

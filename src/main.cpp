@@ -6,6 +6,8 @@
 #include "semantic.h"
 #include "codegen.h"
 #include "optimize.h"
+#include "exegen.h"
+#include "linker.h"
 
 using namespace std;
 
@@ -21,7 +23,7 @@ static int writeCode(const string& name, const vector<string>& code) {
 }
 
 // usage: ./c2 program.c2
-// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt, tac.txt, tac_opt.txt, opt1.txt and opt2.txt in the current folder
+// writes tokens.txt, first_follow.txt, parse_table.txt, trace.txt, symbols.txt, tac.txt, tac_opt.txt, opt1.txt, opt2.txt, program.c, program.o and the executable program in the current folder
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         cout << "Usage: " << argv[0] << " <file.c2>" << endl;
@@ -100,6 +102,20 @@ int main(int argc, char* argv[]) {
     cout << "Optimizer: " << writeCode("tac_opt.txt", opt) << " instructions written to tac_opt.txt" << endl;
     vector<string> opt1 = optimizer1(opt);
     cout << "Optimizer 1: " << writeCode("opt1.txt", opt1) << " instructions written to opt1.txt" << endl;
-    cout << "Optimizer 2: " << writeCode("opt2.txt", optimizer2(opt1)) << " instructions written to opt2.txt" << endl;
+    vector<string> opt2 = optimizer2(opt1);
+    cout << "Optimizer 2: " << writeCode("opt2.txt", opt2) << " instructions written to opt2.txt" << endl;
+
+    // executable
+    writeCode("program.c", runExegen(opt2, codeTypes()));
+    if (!buildObject()) {
+        cout << "Exe generator: could not compile program.c" << endl;
+        return 5;
+    }
+    cout << "Exe generator: program.c compiled to program.o" << endl;
+    if (!runLinker(argv[0])) {
+        cout << "Linker: could not link program.o with runtime.o" << endl;
+        return 5;
+    }
+    cout << "Linker: program.o and runtime.o linked into program" << endl;
     return 0;
 }

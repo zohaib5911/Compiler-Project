@@ -11,6 +11,10 @@ tac.txt
 tac_opt.txt
 opt1.txt
 opt2.txt
+program.c
+program.o
+program
+runtime.o
 
 # only needed while working on the project
 tests/
